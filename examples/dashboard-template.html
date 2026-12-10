@@ -1,0 +1,1484 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>数据看板模板 — EA 企业设计主题</title>
+
+<!--
+  ╔══════════════════════════════════════════════════════════════════╗
+  ║  DATA ANALYSIS SUITE — 仪表盘标准模板 v4.0                       ║
+  ║  主题：EA 企业设计（enterprise-design）                           ║
+  ║  图表引擎：ECharts 5.4.3                                         ║
+  ║  布局：全宽 1440px · 多 Tab 粘性导航                              ║
+  ║                                                                  ║
+  ║  使用方式：                                                       ║
+  ║  1. 将此文件复制到项目目录                                         ║
+  ║  2. 替换 <title>、Header 区域的标题和 KPI 数据                     ║
+  ║  3. 替换各 Tab 的 HTML 内容（表格、图表占位 div）                   ║
+  ║  4. 替换 JS 的 render*() 函数中的精确数据                          ║
+  ║  5. 保留所有 CSS 变量、ECharts 常量、resize fix 代码               ║
+  ║                                                                  ║
+  ║  注意：                                                           ║
+  ║  - 所有数字必须手工精确填入，不依赖 Markdown 自动解析              ║
+  ║  - Tab resize fix 是必须保留的（ECharts 在 hidden panel 问题）     ║
+  ║  - 企业设计主题颜色来自 EA 008 Figma SeriesColor，不得随意改动     ║
+  ╚══════════════════════════════════════════════════════════════════╝
+-->
+
+<script src="https://cdn.jsdelivr.net/npm/echarts@5.4.3/dist/echarts.min.js"></script>
+
+<style>
+/* ══════════════════════════════════════════════════════
+   §1  EA 企业设计主题变量
+       来源：EA 008 / 业务组件 / 数据图表 Figma 设计系统
+       node-id: 2558-36021
+   ══════════════════════════════════════════════════════ */
+:root {
+  /* 图表序列色（9种，按使用优先级）*/
+  --ea-c1: #207EFA;  /* Clear Blue       ← 首选 */
+  --ea-c2: #0AD4E1;  /* Aztec Turquoise  */
+  --ea-c3: #12CF8B;  /* Retro Lime       */
+  --ea-c4: #8558FF;  /* Purple Honeycreeper */
+  --ea-c5: #5A49C3;  /* Dragonlord Purple */
+  --ea-c6: #FCC036;  /* Fall Gold        */
+  --ea-c7: #F8963D;  /* Chat Orange      */
+  --ea-c8: #A2B8EF;  /* Wondrous Wisteria */
+  --ea-c9: #4A588F;  /* Canyon Iris      */
+
+  /* 语义色 */
+  --ea-success: #12CF8B;
+  --ea-warning: #FCC036;
+  --ea-danger:  #F8963D;
+  --ea-info:    #0AD4E1;
+
+  /* 主色 */
+  --ea-accent:       #207EFA;
+  --ea-accent-light: rgba(32,126,250,0.08);
+
+  /* 背景 & 表面 */
+  --ea-bg:       #F5F7FA;
+  --ea-surface:  #FFFFFF;
+  --ea-surface2: #EEF3FA;
+  --ea-border:   #D8E6F5;
+
+  /* 文字 */
+  --ea-text:  #1A1D28;
+  --ea-text2: #5C6066;
+  --ea-text3: #9BA3AF;
+
+  /* Header 渐变 */
+  --ea-header-bg: linear-gradient(135deg, #0C63FA 0%, #207EFA 55%, #5A9DFF 100%);
+  --ea-header-highlight: #B4F3F6;
+  --ea-header-sub: rgba(255,255,255,0.85);
+
+  /* 交互 */
+  --ea-tab-hover-bg:    rgba(32,126,250,0.04);
+  --ea-tab-active:      #207EFA;
+  --ea-card-shadow:     0 1px 4px rgba(32,126,250,0.06);
+  --ea-card-shadow-h:   0 6px 20px rgba(32,126,250,0.12);
+
+  /* 圆角 & 间距 */
+  --ea-radius-sm: 8px;
+  --ea-radius-md: 12px;
+  --ea-radius-lg: 14px;
+}
+
+/* ══════════════════════════════════════════════════════════════
+   §D  Tab 切换 + ECharts resize fix
+       ⚠️  CRITICAL: 必须保留此逻辑，ECharts 在 display:none
+           面板内初始化时宽高=0，切换后必须调用 resize()
+   ══════════════════════════════════════════════════════════════ */
+
+/* 面板名 → 对应的渲染函数（null = 无图表，无需渲染） */
+const PANELS = {
+  overview:  renderOverview,
+  data:      renderData,
+  manpower:  renderManpower,
+  roi:       renderRoi,
+  review:    renderReview,
+  todo:      null,
+  /* 如有 AI Tab: ai: renderAI */
+};
+
+/* 已渲染过的面板集合（懒加载，切换才渲染，避免首屏卡顿） */
+const RENDERED = new Set();
+
+function switchTab(name) {
+  /* 1. 切换 Tab 高亮 */
+  document.querySelectorAll('.nav-tab').forEach(t => t.classList.remove('active'));
+  document.querySelector(`.nav-tab[data-panel="${name}"]`).classList.add('active');
+
+  /* 2. 切换面板可见 */
+  document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+  document.getElementById('panel-' + name).classList.add('active');
+
+  /* 3. 懒加载渲染 + resize */
+  if (!RENDERED.has(name) && PANELS[name]) {
+    requestAnimationFrame(() => {
+      PANELS[name]();
+      RENDERED.add(name);
+      /* 短暂延迟再 resize，确保面板尺寸已稳定 */
+      setTimeout(() => CHARTS.forEach(c => { try { c.resize(); } catch(e) {} }), 60);
+    });
+  } else {
+    /* 已渲染过，直接 resize（面板从隐藏变显示后尺寸需要刷新） */
+    setTimeout(() => CHARTS.forEach(c => { try { c.resize(); } catch(e) {} }), 60);
+  }
+}
+
+/* 绑定点击事件 */
+document.querySelectorAll('.nav-tab').forEach(t =>
+  t.addEventListener('click', () => switchTab(t.dataset.panel))
+);
+
+/* 初始渲染第一个面板（overview） */
+renderOverview();
+RENDERED.add('overview');
+
+</script>
+</body>
+</html>
+/* ══════════════════════════════════════════════════════
+   §2  基础重置
+   ══════════════════════════════════════════════════════ */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+body {
+  font-family: 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+  background: var(--ea-bg);
+  color: var(--ea-text);
+  min-height: 100vh;
+  line-height: 1.6;
+  font-size: 14px;
+}
+
+/* ══════════════════════════════════════════════════════
+   §3  HEADER
+   ══════════════════════════════════════════════════════ */
+.header {
+  background: var(--ea-header-bg);
+  padding: 36px 52px;
+  position: relative;
+  overflow: hidden;
+}
+.header::before {
+  content: '';
+  position: absolute;
+  top: -40%; right: -5%;
+  width: 480px; height: 480px;
+  background: radial-gradient(circle, rgba(255,255,255,0.10) 0%, transparent 70%);
+  pointer-events: none;
+}
+.header::after {
+  content: '';
+  position: absolute;
+  bottom: -30%; left: 20%;
+  width: 320px; height: 320px;
+  background: radial-gradient(circle, rgba(180,243,246,0.10) 0%, transparent 70%);
+  pointer-events: none;
+}
+.header-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(255,255,255,0.18);
+  border: 1px solid rgba(255,255,255,0.35);
+  border-radius: 20px;
+  padding: 4px 14px;
+  font-size: 12px;
+  color: #fff;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+  margin-bottom: 14px;
+}
+.header h1 {
+  font-size: 32px;
+  font-weight: 800;
+  color: #fff;
+  letter-spacing: -0.5px;
+  line-height: 1.2;
+  margin-bottom: 4px;
+}
+.header h1 span { color: var(--ea-header-highlight); }
+.header-sub {
+  font-size: 14px;
+  color: var(--ea-header-sub);
+  margin-bottom: 20px;
+}
+.header-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 24px;
+}
+.hmi {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.hmi-label {
+  font-size: 11px;
+  color: rgba(255,255,255,0.65);
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+}
+.hmi-value {
+  font-size: 22px;
+  font-weight: 800;
+  color: #fff;
+  line-height: 1;
+}
+.hmi-value.hl { color: var(--ea-header-highlight); }
+.hmi-sub {
+  font-size: 11px;
+  color: rgba(255,255,255,0.65);
+}
+
+/* ══════════════════════════════════════════════════════
+   §4  TAB 导航（粘性）
+   ══════════════════════════════════════════════════════ */
+.nav {
+  background: var(--ea-surface);
+  border-bottom: 1px solid var(--ea-border);
+  padding: 0 52px;
+  display: flex;
+  overflow-x: auto;
+  position: sticky;
+  top: 0;
+  z-index: 100;
+  box-shadow: 0 1px 4px rgba(32,126,250,0.08);
+}
+.nav-tab {
+  padding: 15px 22px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--ea-text2);
+  cursor: pointer;
+  border-bottom: 2px solid transparent;
+  transition: all 0.2s;
+  white-space: nowrap;
+  user-select: none;
+}
+.nav-tab:hover { color: var(--ea-text); background: var(--ea-tab-hover-bg); }
+.nav-tab.active { color: var(--ea-tab-active); border-bottom-color: var(--ea-tab-active); font-weight: 600; }
+
+/* ══════════════════════════════════════════════════════
+   §5  主内容区
+   ══════════════════════════════════════════════════════ */
+.container { padding: 32px 52px; max-width: 1440px; margin: 0 auto; }
+
+.panel { display: none; }
+.panel.active { display: block; }
+
+/* ══════════════════════════════════════════════════════
+   §6  Section Title / Desc
+   ══════════════════════════════════════════════════════ */
+.section-title {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--ea-text);
+  margin-bottom: 16px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.section-title::before {
+  content: '';
+  display: block;
+  flex-shrink: 0;
+  width: 4px; height: 16px;
+  background: var(--ea-accent);
+  border-radius: 2px;
+}
+.section-desc {
+  font-size: 13px;
+  color: var(--ea-text2);
+  margin-bottom: 24px;
+  line-height: 1.7;
+  background: var(--ea-accent-light);
+  border-left: 3px solid var(--ea-accent);
+  padding: 12px 16px;
+  border-radius: 0 8px 8px 0;
+}
+
+/* ══════════════════════════════════════════════════════
+   §7  KPI 卡片
+   ══════════════════════════════════════════════════════ */
+.kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 16px;
+  margin-bottom: 32px;
+}
+.kpi-card {
+  background: var(--ea-surface);
+  border: 1px solid var(--ea-border);
+  border-radius: var(--ea-radius-lg);
+  padding: 22px;
+  position: relative;
+  overflow: hidden;
+  transition: transform 0.2s, box-shadow 0.2s;
+  box-shadow: var(--ea-card-shadow);
+}
+.kpi-card:hover { transform: translateY(-2px); box-shadow: var(--ea-card-shadow-h); }
+.kpi-card::before {
+  content: '';
+  position: absolute;
+  top: 0; left: 0; right: 0;
+  height: 3px;
+  border-radius: var(--ea-radius-lg) var(--ea-radius-lg) 0 0;
+  background: var(--ea-accent);  /* 默认主蓝，用 class 覆盖 */
+}
+/* 顶边颜色变体 */
+.kpi-card.ea-cg::before { background: var(--ea-success); }
+.kpi-card.ea-ca::before { background: var(--ea-warning); }
+.kpi-card.ea-cr::before { background: var(--ea-danger);  }
+.kpi-card.ea-cp::before { background: var(--ea-c4); }
+.kpi-card.ea-ct::before { background: var(--ea-info); }
+
+.kpi-icon { font-size: 20px; margin-bottom: 8px; line-height: 1; }
+.kpi-label {
+  font-size: 11px;
+  color: var(--ea-text3);
+  font-weight: 700;
+  letter-spacing: 0.8px;
+  text-transform: uppercase;
+  margin-bottom: 6px;
+}
+.kpi-value {
+  font-size: 30px;
+  font-weight: 800;
+  color: var(--ea-text);
+  line-height: 1;
+  margin-bottom: 6px;
+  font-variant-numeric: tabular-nums;
+}
+.kpi-value .unit { font-size: 14px; color: var(--ea-text3); font-weight: 500; margin-left: 2px; }
+.kpi-sub { font-size: 12px; color: var(--ea-text3); }
+.kpi-sub strong { color: var(--ea-success); font-weight: 700; }
+.kpi-badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 10px;
+  font-size: 11px;
+  font-weight: 600;
+  margin-top: 4px;
+}
+.kpi-badge.up     { background: rgba(18,207,139,0.10); color: #0D9E6D; }
+.kpi-badge.down   { background: rgba(248,150,61,0.10);  color: #c4622a; }
+.kpi-badge.target { background: rgba(32,126,250,0.10);  color: var(--ea-accent); }
+
+/* ══════════════════════════════════════════════════════
+   §8  图表卡片 & 网格
+   ══════════════════════════════════════════════════════ */
+.charts-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 20px;
+  margin-bottom: 28px;
+}
+.charts-grid.g1 { grid-template-columns: 1fr; }
+.charts-grid.g3 { grid-template-columns: repeat(3, 1fr); }
+
+.chart-card {
+  background: var(--ea-surface);
+  border: 1px solid var(--ea-border);
+  border-radius: var(--ea-radius-lg);
+  padding: 22px;
+  box-shadow: var(--ea-card-shadow);
+}
+.chart-card.full { grid-column: 1 / -1; }
+
+.chart-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ea-text2);
+  margin-bottom: 16px;
+  letter-spacing: 0.2px;
+}
+
+/* 图表容器：高度 class */
+.cc { width: 100%; height: 300px; }
+.cc.h260 { height: 260px; }
+.cc.h360 { height: 360px; }
+.cc.h400 { height: 400px; }
+.cc.h420 { height: 420px; }
+
+/* ══════════════════════════════════════════════════════
+   §9  数据表格
+   ══════════════════════════════════════════════════════ */
+.table-wrap {
+  background: var(--ea-surface);
+  border: 1px solid var(--ea-border);
+  border-radius: var(--ea-radius-lg);
+  overflow: hidden;
+  margin-bottom: 24px;
+  box-shadow: var(--ea-card-shadow);
+}
+.data-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.data-table th {
+  background: var(--ea-surface2);
+  color: var(--ea-text2);
+  font-weight: 700;
+  text-align: left;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--ea-border);
+  font-size: 11px;
+  letter-spacing: 0.3px;
+  white-space: nowrap;
+  text-transform: uppercase;
+}
+.data-table td {
+  padding: 10px 14px;
+  border-bottom: 1px solid rgba(216,230,245,0.7);
+  color: var(--ea-text);
+  vertical-align: middle;
+}
+.data-table tr:last-child td { border-bottom: none; }
+.data-table tr:hover td { background: rgba(32,126,250,0.03); }
+.data-table .hlr td { background: rgba(32,126,250,0.06); font-weight: 700; border-bottom: none; }
+.data-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.data-table .roi-hi { color: #0D9E6D; font-weight: 700; }
+.data-table .roi-lo { color: var(--ea-warning); font-weight: 700; }
+
+/* ══════════════════════════════════════════════════════
+   §10  徽章
+   ══════════════════════════════════════════════════════ */
+.badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 600;
+}
+.badge-blue   { background: rgba(32,126,250,0.10);  color: var(--ea-accent);  }
+.badge-green  { background: rgba(18,207,139,0.10);  color: #0D9E6D;           }
+.badge-amber  { background: rgba(252,192,54,0.15);  color: #c49500;           }
+.badge-red    { background: rgba(248,150,61,0.12);  color: #c4622a;           }
+
+/* ══════════════════════════════════════════════════════
+   §11  复盘卡片（Review Cards）
+   ══════════════════════════════════════════════════════ */
+.review-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 16px;
+  margin-bottom: 24px;
+}
+.review-card {
+  background: var(--ea-surface);
+  border: 1px solid var(--ea-border);
+  border-radius: var(--ea-radius-md);
+  padding: 18px 20px;
+  box-shadow: var(--ea-card-shadow);
+}
+.review-card h4 {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ea-text);
+  margin-bottom: 10px;
+}
+.ri {
+  font-size: 12px;
+  color: var(--ea-text2);
+  line-height: 1.7;
+  padding-left: 16px;
+  position: relative;
+  margin-bottom: 5px;
+}
+.ri::before {
+  content: '✓';
+  position: absolute;
+  left: 0;
+  color: var(--ea-success);
+  font-weight: 700;
+  font-size: 11px;
+}
+
+/* 问题条目 */
+.issue-item {
+  padding: 12px 16px;
+  border: 1px solid var(--ea-border);
+  border-left: 3px solid var(--ea-danger);
+  border-radius: 0 var(--ea-radius-sm) var(--ea-radius-sm) 0;
+  margin-bottom: 8px;
+  background: var(--ea-surface);
+  box-shadow: var(--ea-card-shadow);
+}
+.issue-item.am  { border-left-color: var(--ea-warning); }
+.issue-item.lo  { border-left-color: var(--ea-info); }
+.issue-item h5  { font-size: 13px; font-weight: 700; color: var(--ea-text); margin-bottom: 4px; display: flex; align-items: center; gap: 8px; }
+.issue-item p   { font-size: 12px; color: var(--ea-text2); line-height: 1.65; }
+.sc { display: inline-block; border-radius: 4px; padding: 1px 6px; font-size: 10px; font-weight: 700; }
+.s5 { background: rgba(248,150,61,0.12); color: #c4622a; }
+.s4 { background: rgba(252,192,54,0.15); color: #c49500; }
+.s3 { background: rgba(155,163,175,0.15); color: var(--ea-text2); }
+
+/* ══════════════════════════════════════════════════════
+   §12  TODO 清单
+   ══════════════════════════════════════════════════════ */
+.todo-sec h4 {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ea-text3);
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  margin: 20px 0 8px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.todo-sec h4::before { content: '#'; color: var(--ea-accent); font-weight: 800; }
+.todo-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 14px;
+  background: var(--ea-surface);
+  border: 1px solid var(--ea-border);
+  border-radius: var(--ea-radius-sm);
+  margin-bottom: 6px;
+  box-shadow: var(--ea-card-shadow);
+}
+.todo-item:hover { border-color: rgba(32,126,250,0.3); }
+.p0b { font-size: 10px; font-weight: 700; background: rgba(248,150,61,0.12); color: #c4622a; border-radius: 4px; padding: 2px 7px; flex-shrink: 0; }
+.p1b { font-size: 10px; font-weight: 700; background: rgba(32,126,250,0.10); color: var(--ea-accent); border-radius: 4px; padding: 2px 7px; flex-shrink: 0; }
+.pdb { font-size: 10px; font-weight: 700; background: rgba(155,163,175,0.12); color: var(--ea-text3); border-radius: 4px; padding: 2px 7px; flex-shrink: 0; }
+.todo-text { font-size: 12px; color: var(--ea-text2); line-height: 1.6; flex: 1; }
+.todo-text strong { color: var(--ea-text); }
+.todo-owner { font-size: 11px; color: var(--ea-text3); flex-shrink: 0; white-space: nowrap; margin-top: 1px; }
+
+/* ══════════════════════════════════════════════════════
+   §13  洞察卡片（Insight Cards）
+   ══════════════════════════════════════════════════════ */
+.insight-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 16px;
+  margin-bottom: 28px;
+}
+.insight-card {
+  background: var(--ea-surface);
+  border: 1px solid var(--ea-border);
+  border-radius: var(--ea-radius-md);
+  padding: 20px;
+  box-shadow: var(--ea-card-shadow);
+}
+.insight-card.green  { border-top: 3px solid var(--ea-success); }
+.insight-card.blue   { border-top: 3px solid var(--ea-accent);  }
+.insight-card.amber  { border-top: 3px solid var(--ea-warning); }
+.insight-card.purple { border-top: 3px solid var(--ea-c4); }
+.insight-icon { font-size: 20px; margin-bottom: 8px; }
+.insight-card h4 { font-size: 14px; font-weight: 700; color: var(--ea-text); margin-bottom: 6px; }
+.insight-card p  { font-size: 12px; color: var(--ea-text2); line-height: 1.7; }
+.insight-card .hl { color: var(--ea-success); font-weight: 700; }
+
+/* ══════════════════════════════════════════════════════
+   §14  进度条
+   ══════════════════════════════════════════════════════ */
+.prog-bar { display: flex; align-items: center; gap: 8px; }
+.prog-track { flex: 1; height: 6px; background: var(--ea-border); border-radius: 3px; overflow: hidden; }
+.prog-fill  { height: 100%; border-radius: 3px; background: var(--ea-accent); }
+
+/* ══════════════════════════════════════════════════════
+   §15  Footer & 响应式
+   ══════════════════════════════════════════════════════ */
+footer {
+  text-align: center;
+  color: var(--ea-text3);
+  font-size: 12px;
+  padding: 24px 52px;
+  border-top: 1px solid var(--ea-border);
+  margin-top: 40px;
+}
+
+@media (max-width: 900px) {
+  .container, .nav, .header { padding-left: 16px; padding-right: 16px; }
+  .charts-grid, .charts-grid.g3 { grid-template-columns: 1fr; }
+  .chart-card.full { grid-column: span 1; }
+  .review-grid { grid-template-columns: 1fr; }
+  .kpi-grid  { grid-template-columns: repeat(2, 1fr); }
+}
+@media (max-width: 480px) {
+  .kpi-grid  { grid-template-columns: 1fr; }
+  .header h1 { font-size: 22px; }
+}
+</style>
+</head>
+<body>
+
+<!-- ══════════════════════════════════════════════════════
+     HEADER
+     替换：.header-badge 文字、h1 标题、header-sub 副标题、
+           所有 .hmi（顶部摘要指标）
+     ══════════════════════════════════════════════════════ -->
+<div class="header">
+  <div class="header-badge">📊 DATA RETROSPECTIVE · 2026</div>
+  <h1>[项目名称] <span>[关键词]</span> 数据复盘</h1>
+  <div class="header-sub">[副标题 / 时间范围 / 版本说明]</div>
+  <div class="header-meta">
+    <div class="hmi">
+      <div class="hmi-label">核心指标 1</div>
+      <div class="hmi-value hl">X,XXX</div>
+      <div class="hmi-sub">说明文字</div>
+    </div>
+    <div class="hmi">
+      <div class="hmi-label">核心指标 2</div>
+      <div class="hmi-value">X.XX</div>
+      <div class="hmi-sub">说明文字</div>
+    </div>
+    <div class="hmi">
+      <div class="hmi-label">核心指标 3</div>
+      <div class="hmi-value hl">XX,XXX</div>
+      <div class="hmi-sub">说明文字</div>
+    </div>
+    <div class="hmi">
+      <div class="hmi-label">核心指标 4</div>
+      <div class="hmi-value">XX</div>
+      <div class="hmi-sub">说明文字</div>
+    </div>
+    <div class="hmi">
+      <div class="hmi-label">核心指标 5</div>
+      <div class="hmi-value">XX.X<span style="font-size:14px;font-weight:400">%</span></div>
+      <div class="hmi-sub">说明文字</div>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════════════════
+     TAB 导航
+     替换：nav-tab 的 data-panel 和文字，与下方 panel 对应
+     ══════════════════════════════════════════════════════ -->
+<div class="nav">
+  <div class="nav-tab active" data-panel="overview">项目概览</div>
+  <div class="nav-tab" data-panel="data">使用数据</div>
+  <div class="nav-tab" data-panel="manpower">人力投入</div>
+  <div class="nav-tab" data-panel="roi">ROI 分析</div>
+  <div class="nav-tab" data-panel="review">过程复盘</div>
+  <div class="nav-tab" data-panel="todo">TODO 清单</div>
+  <!-- 如有 AI 分析 Tab，追加：<div class="nav-tab" data-panel="ai">🤖 AI 洞察</div> -->
+</div>
+
+<div class="container">
+
+<!-- ══════════════════════════════════════════════════════
+     PANEL 1：项目概览
+     包含：KPI 卡片区 + 描述块 + 图表 + 亮点卡片
+     ══════════════════════════════════════════════════════ -->
+<div class="panel active" id="panel-overview">
+
+  <!-- KPI 卡片（6~8 个） -->
+  <div class="kpi-grid">
+    <div class="kpi-card">
+      <div class="kpi-icon">📦</div>
+      <div class="kpi-label">核心指标 A</div>
+      <div class="kpi-value">X,XXX</div>
+      <div class="kpi-sub">说明文字</div>
+    </div>
+    <div class="kpi-card ea-cg">
+      <div class="kpi-icon">📈</div>
+      <div class="kpi-label">整体 ROI</div>
+      <div class="kpi-value">X.XX</div>
+      <div class="kpi-sub">研发 ROI X.XX，均 &gt; 1.0</div>
+      <div class="kpi-badge up">↑ vs 上期</div>
+    </div>
+    <div class="kpi-card ea-ca">
+      <div class="kpi-icon">👥</div>
+      <div class="kpi-label">近期 PV</div>
+      <div class="kpi-value">XX,XXX</div>
+      <div class="kpi-sub">UV X,XXX</div>
+    </div>
+    <div class="kpi-card ea-cp">
+      <div class="kpi-icon">🎯</div>
+      <div class="kpi-label">业务 NPS</div>
+      <div class="kpi-value">XX.X<span class="unit">%</span></div>
+      <div class="kpi-sub">↑X.X% vs 上线前</div>
+    </div>
+    <div class="kpi-card ea-cr">
+      <div class="kpi-icon">⚙️</div>
+      <div class="kpi-label">总投入</div>
+      <div class="kpi-value">X,XXX<span class="unit">PD</span></div>
+      <div class="kpi-sub">研发 X,XXX PD</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-icon">🗂️</div>
+      <div class="kpi-label">子项目数</div>
+      <div class="kpi-value">XX</div>
+      <div class="kpi-sub">X 迁移 + X 新建</div>
+    </div>
+  </div>
+
+  <!-- 描述块 -->
+  <div class="section-desc">
+    <strong>核心成果摘要：</strong>[项目核心成果概述，1-2句话。包含关键数字，例如 ROI、覆盖场景数、对比数据等。]
+  </div>
+
+  <!-- 图表区（2列） -->
+  <div class="charts-grid">
+    <div class="chart-card">
+      <div class="chart-title">各子项目 ROI 对比（产研 vs 研发）</div>
+      <div class="cc h360" id="c-roi-bar"></div>
+    </div>
+    <div class="chart-card">
+      <div class="chart-title">纵向 ROI 提升对比</div>
+      <div class="cc h360" id="c-roi-cmp"></div>
+    </div>
+  </div>
+
+  <!-- 亮点卡片 -->
+  <div class="section-title">业务成果速览</div>
+  <div class="insight-grid">
+    <div class="insight-card green">
+      <div class="insight-icon">🚀</div>
+      <h4>[亮点标题 1]</h4>
+      <p>[具体描述，引用 <span class="hl">关键数字</span>]</p>
+    </div>
+    <div class="insight-card blue">
+      <div class="insight-icon">🔗</div>
+      <h4>[亮点标题 2]</h4>
+      <p>[具体描述]</p>
+    </div>
+    <div class="insight-card amber">
+      <div class="insight-icon">🎯</div>
+      <h4>[亮点标题 3]</h4>
+      <p>[具体描述]</p>
+    </div>
+    <div class="insight-card purple">
+      <div class="insight-icon">🌟</div>
+      <h4>[亮点标题 4]</h4>
+      <p>[具体描述]</p>
+    </div>
+  </div>
+</div><!-- /panel-overview -->
+
+<!-- ══════════════════════════════════════════════════════
+     PANEL 2：使用数据
+     包含：流程单量分布图 + 数据明细表
+     ══════════════════════════════════════════════════════ -->
+<div class="panel" id="panel-data">
+
+  <div class="section-title">流程发起单量分布</div>
+  <div class="charts-grid g1">
+    <div class="chart-card">
+      <div class="chart-title">各业务应用流程单量（已完成 / 进行中 / 已终止）</div>
+      <div class="cc h360" id="c-flow-bar"></div>
+    </div>
+  </div>
+
+  <div class="section-title">数据明细表</div>
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>业务应用</th>
+          <th>类型</th>
+          <th>上线日期</th>
+          <th class="num">合计</th>
+          <th class="num">已完成</th>
+          <th class="num">进行中</th>
+          <th class="num">已终止</th>
+        </tr>
+      </thead>
+      <tbody>
+        <!-- 示例行，替换为实际数据 -->
+        <tr>
+          <td>业务应用 A</td>
+          <td><span class="badge badge-blue">线上化</span></td>
+          <td>2024-01-01</td>
+          <td class="num">1,234</td>
+          <td class="num">900</td>
+          <td class="num">300</td>
+          <td class="num">34</td>
+        </tr>
+        <tr>
+          <td>业务应用 B</td>
+          <td><span class="badge badge-green">迁移</span></td>
+          <td>2024-02-01</td>
+          <td class="num">5,678</td>
+          <td class="num">5,000</td>
+          <td class="num">678</td>
+          <td class="num">0</td>
+        </tr>
+        <!-- 合计行 -->
+        <tr class="hlr">
+          <td>全部汇总</td>
+          <td>—</td>
+          <td>—</td>
+          <td class="num">X,XXX</td>
+          <td class="num">X,XXX</td>
+          <td class="num">X,XXX</td>
+          <td class="num">XXX</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</div><!-- /panel-data -->
+
+<!-- ══════════════════════════════════════════════════════
+     PANEL 3：人力投入
+     包含：KPI 汇总 + 人力分布图 + 人力结构饼图 + 明细表
+     ══════════════════════════════════════════════════════ -->
+<div class="panel" id="panel-manpower">
+
+  <div class="kpi-grid">
+    <div class="kpi-card">
+      <div class="kpi-label">产研总投入</div>
+      <div class="kpi-value">X,XXX<span class="unit">PD</span></div>
+      <div class="kpi-sub">人天合计</div>
+    </div>
+    <div class="kpi-card ea-cg">
+      <div class="kpi-label">研发投入</div>
+      <div class="kpi-value">X,XXX<span class="unit">PD</span></div>
+      <div class="kpi-sub">占总投入 XX%</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">研发正式</div>
+      <div class="kpi-value">XXX<span class="unit">PD</span></div>
+      <div class="kpi-sub">占研发 XX%</div>
+    </div>
+    <div class="kpi-card ea-ca">
+      <div class="kpi-label">研发外包</div>
+      <div class="kpi-value">XXX<span class="unit">PD</span></div>
+      <div class="kpi-sub">正外比约 X:X</div>
+    </div>
+  </div>
+
+  <div class="charts-grid">
+    <div class="chart-card">
+      <div class="chart-title">各子项目人力分布（PD）</div>
+      <div class="cc h360" id="c-manpower-bar"></div>
+    </div>
+    <div class="chart-card">
+      <div class="chart-title">研发人力结构（饼图）</div>
+      <div class="cc h360" id="c-dev-pie"></div>
+    </div>
+  </div>
+
+  <div class="section-title">人力明细表</div>
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>业务应用</th>
+          <th class="num">产研总计</th>
+          <th class="num">产品</th>
+          <th class="num">研发</th>
+          <th class="num">测试</th>
+          <th class="num">研发正式</th>
+          <th class="num">研发外包</th>
+          <th class="num">测试正式</th>
+          <th class="num">测试外包</th>
+        </tr>
+      </thead>
+      <tbody>
+        <!-- 示例行，替换为实际数据 -->
+        <tr>
+          <td>子项目 A</td>
+          <td class="num">XXX</td>
+          <td class="num">XX</td>
+          <td class="num">XXX</td>
+          <td class="num">XX</td>
+          <td class="num">XX</td>
+          <td class="num">XX</td>
+          <td class="num">XX</td>
+          <td class="num">XX</td>
+        </tr>
+        <tr class="hlr">
+          <td>全部汇总</td>
+          <td class="num">X,XXX</td>
+          <td class="num">XXX</td>
+          <td class="num">X,XXX</td>
+          <td class="num">XXX</td>
+          <td class="num">XXX</td>
+          <td class="num">XXX</td>
+          <td class="num">XX</td>
+          <td class="num">XXX</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</div><!-- /panel-manpower -->
+
+<!-- ══════════════════════════════════════════════════════
+     PANEL 4：ROI 分析
+     包含：ROI 说明块 + 明细表 + 趋势折线图 + 纵向对比图
+     ══════════════════════════════════════════════════════ -->
+<div class="panel" id="panel-roi">
+
+  <div class="section-desc">
+    <strong>ROI 口径：</strong>整体产研 ROI = 传统预估 ÷ 产研总投入；开发跟测 ROI =（原预估 + 测试跟测）÷ 研发开发。[说明主要提效阶段和分析重点。]
+  </div>
+
+  <div class="section-title">各子项目 ROI 详细数据</div>
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>业务应用</th>
+          <th class="num">传统预估</th>
+          <th class="num">产研总投入</th>
+          <th class="num">整体产研 ROI</th>
+          <th class="num">开发跟测预估</th>
+          <th class="num">研发投入</th>
+          <th class="num">开发跟测 ROI</th>
+        </tr>
+      </thead>
+      <tbody>
+        <!-- 示例行，替换为实际数据 -->
+        <tr>
+          <td>子项目 A</td>
+          <td class="num">XXX</td>
+          <td class="num">XXX</td>
+          <td class="num roi-hi">X.XX</td>
+          <td class="num">XXX</td>
+          <td class="num">XXX</td>
+          <td class="num roi-hi">X.XX</td>
+        </tr>
+        <tr>
+          <td>子项目 B</td>
+          <td class="num">XXX</td>
+          <td class="num">XXX</td>
+          <td class="num roi-lo">X.XX</td>
+          <td class="num">XXX</td>
+          <td class="num">XXX</td>
+          <td class="num roi-lo">X.XX</td>
+        </tr>
+        <tr class="hlr">
+          <td>汇总</td>
+          <td class="num">X,XXX</td>
+          <td class="num">X,XXX</td>
+          <td class="num">X.XX</td>
+          <td class="num">X,XXX</td>
+          <td class="num">X,XXX</td>
+          <td class="num">X.XX</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="charts-grid">
+    <div class="chart-card">
+      <div class="chart-title">ROI 趋势折线图（各子项目）</div>
+      <div class="cc h360" id="c-roi-line"></div>
+    </div>
+    <div class="chart-card">
+      <div class="chart-title">纵向对比：本期 vs 上期 ROI</div>
+      <div class="cc h360" id="c-roi-vs"></div>
+    </div>
+  </div>
+</div><!-- /panel-roi -->
+
+<!-- ══════════════════════════════════════════════════════
+     PANEL 5：过程复盘
+     包含：做得好的（Review Cards） + 待改进的（Issue Items） + 分析图
+     ══════════════════════════════════════════════════════ -->
+<div class="panel" id="panel-review">
+
+  <div class="section-title">做得好的</div>
+  <div class="review-grid">
+    <div class="review-card">
+      <h4>✅ 项目管理（5/5）</h4>
+      <div class="ri">[正向点 1：具体描述]</div>
+      <div class="ri">[正向点 2：具体描述]</div>
+    </div>
+    <div class="review-card">
+      <h4>✅ 测试质量（4/5）</h4>
+      <div class="ri">[正向点 1]</div>
+      <div class="ri">[正向点 2]</div>
+      <div class="ri">[正向点 3]</div>
+    </div>
+    <div class="review-card">
+      <h4>✅ 产品方案（3/5）</h4>
+      <div class="ri">[正向点 1]</div>
+      <div class="ri">[正向点 2]</div>
+    </div>
+    <div class="review-card">
+      <h4>✅ 应急响应</h4>
+      <div class="ri">[正向点 1]</div>
+      <div class="ri">[正向点 2]</div>
+      <div class="ri">[正向点 3]</div>
+    </div>
+  </div>
+
+  <div class="section-title">待改进的</div>
+
+  <!-- 严重度高（影响 5/5）：使用默认红色左边框 -->
+  <div class="issue-item">
+    <h5>[问题 1 标题] <span class="sc s5">影响 5/5</span></h5>
+    <p>[具体描述，说明产生原因和改进方向。]</p>
+  </div>
+
+  <!-- 严重度中（影响 4/5）：红色左边框 -->
+  <div class="issue-item">
+    <h5>[问题 2 标题] <span class="sc s4">影响 4/5</span></h5>
+    <p>[具体描述]</p>
+  </div>
+
+  <!-- 严重度低（影响 3/5）：.am = amber 左边框 -->
+  <div class="issue-item am">
+    <h5>[问题 3 标题] <span class="sc s3">影响 3/5</span></h5>
+    <p>[具体描述]</p>
+  </div>
+
+  <div class="issue-item am">
+    <h5>[问题 4 标题] <span class="sc s4">影响 4/5</span></h5>
+    <p>[具体描述]</p>
+  </div>
+
+  <div class="issue-item am">
+    <h5>[问题 5 标题] <span class="sc s3">影响 3/5</span></h5>
+    <p>[具体描述]</p>
+  </div>
+
+  <!-- 复盘分析图 -->
+  <div class="charts-grid" style="margin-top:24px">
+    <div class="chart-card">
+      <div class="chart-title">各问题影响度评分（1-5 分）</div>
+      <div class="cc h360" id="c-issues-bar"></div>
+    </div>
+    <div class="chart-card">
+      <div class="chart-title">问题分类分布</div>
+      <div class="cc h360" id="c-issues-pie"></div>
+    </div>
+  </div>
+</div><!-- /panel-review -->
+
+<!-- ══════════════════════════════════════════════════════
+     PANEL 6：TODO 清单
+     包含：P0 紧急待上线 + P1 待梳理建设 + TBD 待讨论
+     ══════════════════════════════════════════════════════ -->
+<div class="panel" id="panel-todo">
+
+  <div class="section-desc">
+    <strong>TODO 清单：</strong>以下 action items 来自项目复盘讨论，按优先级分组。P0 紧急待上线，P1 待梳理建设。
+  </div>
+
+  <!-- P0 组 -->
+  <div class="todo-sec">
+    <h4>P0 — 紧急待上线</h4>
+    <div class="todo-item">
+      <span class="p0b">P0</span>
+      <div class="todo-text"><strong>[任务标题]</strong>：[具体描述，说明问题影响和预期效果]。待上线。</div>
+      <div class="todo-owner">[负责方]</div>
+    </div>
+    <div class="todo-item">
+      <span class="p0b">P0</span>
+      <div class="todo-text"><strong>[任务标题]</strong>：[具体描述]。待上线。</div>
+      <div class="todo-owner">[负责方]</div>
+    </div>
+    <div class="todo-item">
+      <span class="p0b">P0</span>
+      <div class="todo-text"><strong>[任务标题]</strong>：[具体描述]</div>
+      <div class="todo-owner">[负责方]</div>
+    </div>
+  </div>
+
+  <!-- P1 组 -->
+  <div class="todo-sec">
+    <h4>P1 — 平台能力建设</h4>
+    <div class="todo-item">
+      <span class="p1b">P1</span>
+      <div class="todo-text"><strong>[任务标题]</strong>：[具体描述]。待梳理。</div>
+      <div class="todo-owner">[负责方]</div>
+    </div>
+    <div class="todo-item">
+      <span class="p1b">P1</span>
+      <div class="todo-text"><strong>[任务标题]</strong>：[具体描述]。待开发。</div>
+      <div class="todo-owner">[负责方]</div>
+    </div>
+    <div class="todo-item">
+      <span class="p1b">P1</span>
+      <div class="todo-text"><strong>[任务标题]</strong>：[具体描述]。待梳理。</div>
+      <div class="todo-owner">[负责方]</div>
+    </div>
+    <div class="todo-item">
+      <span class="p1b">P1</span>
+      <div class="todo-text"><strong>[任务标题]</strong>：[具体描述]</div>
+      <div class="todo-owner">[负责方]</div>
+    </div>
+    <div class="todo-item">
+      <span class="p1b">P1</span>
+      <div class="todo-text"><strong>[任务标题]</strong>：[具体描述]</div>
+      <div class="todo-owner">[负责方]</div>
+    </div>
+  </div>
+
+  <!-- TBD 组 -->
+  <div class="todo-sec">
+    <h4>待讨论</h4>
+    <div class="todo-item">
+      <span class="pdb">TBD</span>
+      <div class="todo-text"><strong>[议题标题]</strong>：[议题描述，说明核心问题或讨论方向]</div>
+      <div class="todo-owner">[负责方]</div>
+    </div>
+    <div class="todo-item">
+      <span class="pdb">TBD</span>
+      <div class="todo-text"><strong>[议题标题]</strong>：[议题描述]</div>
+      <div class="todo-owner">all</div>
+    </div>
+  </div>
+
+</div><!-- /panel-todo -->
+
+</div><!-- /container -->
+
+<footer>EA 企业设计主题 · 数据看板模板 v4.0 · Data Analysis Suite · powered by ECharts 5.4.3</footer>
+
+<script>
+/* ══════════════════════════════════════════════════════════════
+   §A  EA 企业设计 ECharts 全局常量
+       ⚠️  以下常量在整个文件内复用，不得在单图表内重复定义
+   ══════════════════════════════════════════════════════════════ */
+
+/* 序列色数组（9种） */
+const EA = ['#207EFA','#0AD4E1','#12CF8B','#8558FF','#5A49C3','#FCC036','#F8963D','#A2B8EF','#4A588F'];
+
+/* 快捷颜色别名 */
+const C = {
+  b:  '#207EFA',  /* Clear Blue       */
+  t:  '#0AD4E1',  /* Aztec Turquoise  */
+  g:  '#12CF8B',  /* Retro Lime       */
+  p:  '#8558FF',  /* Purple Honeycreeper */
+  dp: '#5A49C3',  /* Dragonlord Purple */
+  a:  '#FCC036',  /* Fall Gold        */
+  o:  '#F8963D',  /* Chat Orange      */
+  w:  '#A2B8EF',  /* Wondrous Wisteria */
+  ci: '#4A588F',  /* Canyon Iris      */
+  r:  '#F8963D',  /* alias for danger/orange */
+};
+
+/* WCAG 标注色（柱内文字随背景深浅切换） */
+const LBL = {
+  [C.b]: '#fff', [C.t]: '#fff', [C.g]: '#fff',
+  [C.p]: '#fff', [C.dp]:'#fff', [C.a]: '#1A1D28',
+  [C.o]: '#fff', [C.w]: '#1A1D28', [C.ci]:'#fff',
+};
+function lblColor(hex) { return LBL[hex] || '#fff'; }
+
+/* 图例基础样式 */
+const EA_LEG_BASE = {
+  textStyle: { fontSize: 12, color: '#5C6066', fontFamily: "'PingFang SC', sans-serif" },
+  inactiveColor: 'rgba(155,163,175,0.4)',
+  itemGap: 16,
+  itemWidth: 12,
+  itemHeight: 7,
+};
+const EA_LEG      = { ...EA_LEG_BASE, icon: 'circle' };       /* 饼图 */
+const EA_LEG_BAR  = { ...EA_LEG_BASE, icon: 'roundRect' };    /* 柱图 */
+const EA_LEG_LINE = { ...EA_LEG_BASE, icon: 'line' };         /* 折线图 */
+
+/* Tooltip 样式 */
+const TT_CSS = [
+  'background:#fff',
+  'border:1px solid #D8E6F5',
+  'border-radius:8px',
+  'box-shadow:0 6px 20px rgba(32,126,250,0.12)',
+  'padding:0',
+  'min-width:140px',
+  "font-family:'PingFang SC',sans-serif",
+].join(';');
+
+/* 单数据点 tooltip（饼图、散点等） */
+function fmtItem(p) {
+  const c = p.color || C.b;
+  return `<div style="${TT_CSS}"><div style="padding:10px 14px">
+    <div style="font-size:11px;color:#9BA3AF;margin-bottom:6px">${p.name}</div>
+    <div style="display:flex;align-items:center;gap:8px">
+      <span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:${c}"></span>
+      <span style="font-size:12px;color:#5C6066">${p.seriesName}</span>
+      <span style="font-size:13px;font-weight:700;color:${c};margin-left:auto">${p.value}</span>
+    </div>
+  </div></div>`;
+}
+
+/* 多系列 tooltip（柱图、折线图） */
+function fmtAxis(arr) {
+  if (!Array.isArray(arr)) arr = [arr];
+  const title = (arr[0] && arr[0].axisValue != null) ? arr[0].axisValue : (arr[0] && arr[0].name);
+  const rows = arr.map(p =>
+    `<div style="display:flex;align-items:center;gap:8px;margin-top:5px">
+      <span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:${p.color||C.b}"></span>
+      <span style="font-size:12px;color:#5C6066;flex:1">${p.seriesName}</span>
+      <span style="font-size:13px;font-weight:700;color:${p.color||C.b}">${p.value}</span>
+    </div>`
+  ).join('');
+  return `<div style="${TT_CSS}"><div style="padding:10px 14px">
+    <div style="font-size:11px;color:#9BA3AF;margin-bottom:4px">${title}</div>
+    ${rows}
+  </div></div>`;
+}
+
+/* ECharts 全局默认配置 */
+const CD = {
+  tooltip: { backgroundColor: 'transparent', borderColor: 'transparent', borderWidth: 0, padding: 0 },
+  grid: { top: 40, right: 24, bottom: 40, left: 60, containLabel: true },
+};
+
+/* 坐标轴样式 */
+const AX = {
+  axisLine:  { lineStyle: { color: '#D8E6F5' } },
+  axisLabel: { color: '#9BA3AF', fontSize: 12 },
+  splitLine: { lineStyle: { color: '#EEF3FA' } },
+};
+
+/* ══════════════════════════════════════════════════════════════
+   §B  图表注册 & resize 管理
+       ⚠️  CRITICAL: ECharts 在 display:none 面板内初始化时
+           宽高为 0，切换 Tab 后必须 resize()
+   ══════════════════════════════════════════════════════════════ */
+const CHARTS = [];
+function ic(id, opt) {
+  const el = document.getElementById(id);
+  if (!el) return null;
+  const ch = echarts.init(el, null, { backgroundColor: 'transparent' });
+  ch.setOption({ ...CD, ...opt });
+  CHARTS.push(ch);
+  window.addEventListener('resize', () => { try { ch.resize(); } catch(e) {} });
+  return ch;
+}
+
+/* ══════════════════════════════════════════════════════════════
+   §C  各面板渲染函数
+       ⚠️  替换规则：
+           - 只改 data: [...] 内的数字
+           - 保留所有 C.xxx / EA_LEG_BAR / fmtAxis / AX 引用
+           - 不在 data item 级别设置颜色（在 series 级别设置）
+           - 每个 series 必须有 name 属性
+   ══════════════════════════════════════════════════════════════ */
+
+/* ── 概览面板：ROI 柱图 ── */
+function renderOverview() {
+  /* 替换 data 中的数字；APPS_S 替换为实际子项目简称 */
+  const APPS_S = ['子项目A','子项目B','子项目C','子项目D','子项目E','子项目F','子项目G','子项目H'];
+
+  ic('c-roi-bar', {
+    tooltip: { trigger: 'axis', ...CD.tooltip, formatter: fmtAxis, axisPointer: { type: 'shadow' } },
+    legend: { ...EA_LEG_BAR, top: 0 },
+    xAxis: { type: 'category', data: APPS_S, ...AX },
+    yAxis: { type: 'value', min: 0, max: 3,  ...AX, axisLabel: { ...AX.axisLabel, formatter: v => v.toFixed(1) } },
+    series: [
+      {
+        name: '整体产研 ROI', type: 'bar', barMaxWidth: 28,
+        itemStyle: { color: C.b, borderRadius: [4,4,0,0] },
+        /* ↓ 替换为实际数据 */
+        data: [1.40, 1.65, 1.80, 1.70, 1.74, 1.92, 1.77, 1.89],
+        label: { show: true, position: 'top', color: '#9BA3AF', fontSize: 10, formatter: p => p.value.toFixed(2) },
+      },
+      {
+        name: '开发跟测 ROI', type: 'bar', barMaxWidth: 28,
+        itemStyle: { color: C.g, borderRadius: [4,4,0,0] },
+        /* ↓ 替换为实际数据 */
+        data: [1.60, 2.03, 2.35, 2.12, 1.88, 2.16, 2.08, 2.22],
+        label: { show: true, position: 'top', color: '#9BA3AF', fontSize: 10, formatter: p => p.value.toFixed(2) },
+      },
+    ],
+  });
+
+  ic('c-roi-cmp', {
+    tooltip: { trigger: 'axis', ...CD.tooltip, formatter: fmtAxis, axisPointer: { type: 'shadow' } },
+    legend: { ...EA_LEG_BAR, top: 0 },
+    xAxis: { type: 'category', data: ['上期（对比）', '本期'], ...AX },
+    yAxis: { type: 'value', min: 0, max: 2.5, ...AX, axisLabel: { ...AX.axisLabel, formatter: v => v.toFixed(1) } },
+    series: [
+      {
+        name: '整体产研 ROI', type: 'bar', barMaxWidth: 60,
+        itemStyle: { color: C.p, borderRadius: [4,4,0,0] },
+        data: [0.99, 1.69],  /* ← 替换 */
+        label: { show: true, position: 'top', color: '#5C6066', fontSize: 13 },
+      },
+      {
+        name: '研发 ROI', type: 'bar', barMaxWidth: 60,
+        itemStyle: { color: C.g, borderRadius: [4,4,0,0] },
+        data: [0.99, 1.98],  /* ← 替换 */
+        label: { show: true, position: 'top', color: '#5C6066', fontSize: 13 },
+      },
+    ],
+  });
+}
+
+/* ── 使用数据面板：堆叠柱图 ── */
+function renderData() {
+  const CATS = ['业务A','业务B','业务C','业务D','业务E','业务F','业务G','业务H'];
+  const totals = [2057, 3289, 1915, 67, 566, 44, 15, 36];  /* ← 替换 */
+
+  ic('c-flow-bar', {
+    tooltip: { trigger: 'axis', ...CD.tooltip, formatter: fmtAxis, axisPointer: { type: 'shadow' } },
+    legend: { ...EA_LEG_BAR, top: 0 },
+    xAxis: { type: 'category', data: CATS, ...AX },
+    yAxis: { type: 'value', ...AX },
+    series: [
+      {
+        name: '已完成', type: 'bar', stack: 's',
+        itemStyle: { color: C.g },
+        data: [887, 2873, 1878, 63, 153, 41, 11, 31],  /* ← 替换 */
+      },
+      {
+        name: '进行中', type: 'bar', stack: 's',
+        itemStyle: { color: C.b },
+        data: [1032, 416, 37, 4, 413, 3, 4, 5],        /* ← 替换 */
+      },
+      {
+        name: '已终止', type: 'bar', stack: 's',
+        itemStyle: { color: C.o },
+        data: [138, 0, 0, 0, 0, 0, 0, 0],              /* ← 替换 */
+        /* 堆叠合计标注只放在最后一层 series */
+        label: {
+          show: true, position: 'top',
+          color: '#9BA3AF', fontSize: 10,
+          formatter: p => totals[p.dataIndex].toLocaleString(),
+        },
+      },
+    ],
+  });
+}
+
+/* ── 人力投入面板：堆叠柱图 + 饼图 ── */
+function renderManpower() {
+  const APPS_S = ['落户','证明','房补','社保','工居','居住证','人事','五险'];
+  const totals  = [431, 170, 166, 187, 267, 248, 150, 140];  /* ← 替换 */
+
+  ic('c-manpower-bar', {
+    tooltip: { trigger: 'axis', ...CD.tooltip, formatter: fmtAxis, axisPointer: { type: 'shadow' } },
+    legend: { ...EA_LEG_BAR, top: 0 },
+    xAxis: { type: 'category', data: APPS_S, ...AX },
+    yAxis: { type: 'value', ...AX },
+    series: [
+      {
+        name: '产品', type: 'bar', stack: 't', itemStyle: { color: C.p },
+        data: [94, 43, 38, 25, 22, 25, 20, 15],  /* ← 替换 */
+      },
+      {
+        name: '研发正式', type: 'bar', stack: 't', itemStyle: { color: C.b },
+        data: [160, 90, 96, 53, 128, 60, 56, 47],
+      },
+      {
+        name: '研发外包', type: 'bar', stack: 't', itemStyle: { color: C.t },
+        data: [124, 18, 2, 63, 96, 137, 51, 54],
+      },
+      {
+        name: '测试', type: 'bar', stack: 't', itemStyle: { color: C.a },
+        data: [53, 19, 30, 46, 21, 26, 23, 24],
+        label: {
+          show: true, position: 'top', color: '#9BA3AF', fontSize: 10,
+          formatter: p => totals[p.dataIndex],
+        },
+      },
+    ],
+  });
+
+  ic('c-dev-pie', {
+    tooltip: { trigger: 'item', ...CD.tooltip, formatter: fmtItem },
+    legend: { ...EA_LEG, right: '2%', orient: 'vertical', top: 'middle' },
+    series: [{
+      type: 'pie', radius: ['40%', '68%'], center: ['40%', '50%'],
+      data: [
+        { name: '研发正式', value: 690, itemStyle: { color: C.b } },  /* ← 替换 value */
+        { name: '研发外包', value: 545, itemStyle: { color: C.t } },
+        { name: '测试正式', value: 18,  itemStyle: { color: C.a } },
+        { name: '测试外包', value: 224, itemStyle: { color: C.p } },
+      ],
+      label: { color: '#5C6066', formatter: '{b}\n{c}PD', fontSize: 11 },
+    }],
+  });
+}
+
+/* ── ROI 分析面板：折线图 + 纵向对比柱图 ── */
+function renderRoi() {
+  const APPS_S = ['子项目A','子项目B','子项目C','子项目D','子项目E','子项目F','子项目G','子项目H'];
+
+  ic('c-roi-line', {
+    tooltip: { trigger: 'axis', ...CD.tooltip, formatter: fmtAxis },
+    legend: { ...EA_LEG_LINE, top: 0 },
+    xAxis: { type: 'category', data: APPS_S, ...AX },
+    yAxis: { type: 'value', min: 1, max: 2.5, ...AX, axisLabel: { ...AX.axisLabel, formatter: v => v.toFixed(1) } },
+    series: [
+      {
+        name: '整体产研 ROI', type: 'line', smooth: true, symbol: 'circle', symbolSize: 6,
+        itemStyle: { color: C.b }, lineStyle: { color: C.b, width: 2 },
+        areaStyle: { color: new echarts.graphic.LinearGradient(0,0,0,1,
+          [{ offset: 0, color: 'rgba(32,126,250,0.15)' }, { offset: 1, color: 'rgba(32,126,250,0)' }]) },
+        data: [1.40, 1.65, 1.80, 1.70, 1.74, 1.92, 1.77, 1.89],  /* ← 替换 */
+        label: { show: true, color: C.b, fontSize: 10, formatter: v => v.value.toFixed(2) },
+      },
+      {
+        name: '开发跟测 ROI', type: 'line', smooth: true, symbol: 'circle', symbolSize: 6,
+        itemStyle: { color: C.g }, lineStyle: { color: C.g, width: 2 },
+        data: [1.60, 2.03, 2.35, 2.12, 1.88, 2.16, 2.08, 2.22],  /* ← 替换 */
+        label: { show: true, color: C.g, fontSize: 10, formatter: v => v.value.toFixed(2) },
+      },
+    ],
+  });
+
+  ic('c-roi-vs', {
+    tooltip: { trigger: 'axis', ...CD.tooltip, formatter: fmtAxis, axisPointer: { type: 'shadow' } },
+    legend: { ...EA_LEG_BAR, top: 0 },
+    xAxis: { type: 'category', data: ['上期（2023）', '本期（2024）'], ...AX },
+    yAxis: { type: 'value', min: 0, max: 2.5, ...AX, axisLabel: { ...AX.axisLabel, formatter: v => v.toFixed(1) } },
+    series: [
+      {
+        name: '整体产研 ROI', type: 'bar', barMaxWidth: 50,
+        itemStyle: { color: C.b, borderRadius: [4,4,0,0] },
+        data: [0.99, 1.69],  /* ← 替换 */
+        label: { show: true, position: 'top', color: '#5C6066', fontSize: 13 },
+      },
+      {
+        name: '研发 ROI', type: 'bar', barMaxWidth: 50,
+        itemStyle: { color: C.g, borderRadius: [4,4,0,0] },
+        data: [0.99, 1.98],  /* ← 替换 */
+        label: { show: true, position: 'top', color: '#5C6066', fontSize: 13 },
+      },
+    ],
+  });
+}
+
+/* ── 过程复盘面板：问题影响度横向柱图 + 分类饼图 ── */
+function renderReview() {
+  ic('c-issues-bar', {
+    tooltip: { trigger: 'axis', ...CD.tooltip, formatter: fmtAxis, axisPointer: { type: 'shadow' } },
+    grid: { top: 20, right: 60, bottom: 20, left: 20, containLabel: true },
+    xAxis: { type: 'value', max: 5, ...AX },
+    yAxis: {
+      type: 'category',
+      /* ↓ 替换为实际问题标签 */
+      data: ['问题H','问题G','问题F','问题E','问题D','问题C','问题B','问题A'],
+      inverse: true, ...AX,
+      axisLabel: { ...AX.axisLabel, fontSize: 11 },
+    },
+    series: [{
+      name: '影响度评分', type: 'bar', barMaxWidth: 22,
+      /* ↓ data 数组长度与 yAxis.data 对应；itemStyle 颜色用 EA 色板 */
+      data: [3, 3, 4, 4, 3, 3, 4, 5].map((v, i) => ({
+        value: v, itemStyle: { color: EA[i % EA.length], borderRadius: [0,3,3,0] },
+      })),
+      label: { show: true, position: 'right', color: '#9BA3AF', fontSize: 11, formatter: p => p.value + '/5' },
+    }],
+  });
+
+  ic('c-issues-pie', {
+    tooltip: { trigger: 'item', ...CD.tooltip, formatter: fmtItem },
+    legend: { ...EA_LEG, bottom: 0, type: 'scroll' },
+    series: [{
+      type: 'pie', radius: '62%', center: ['50%', '44%'],
+      /* ↓ 替换为实际分类和数量 */
+      data: [
+        { name: '项目管理', value: 2, itemStyle: { color: C.b  } },
+        { name: '产品方案', value: 3, itemStyle: { color: C.a  } },
+        { name: '开发质量', value: 2, itemStyle: { color: C.g  } },
+        { name: '测试上线', value: 2, itemStyle: { color: C.o  } },
+        { name: '平台能力', value: 1, itemStyle: { color: C.p  } },
+      ],
+      label: { color: '#5C6066', fontSize: 11 },
+    }],
+  });
+}
+
+
+
+

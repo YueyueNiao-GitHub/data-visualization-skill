@@ -1,0 +1,330 @@
+/**
+ * EA 企业设计主题 (enterprise-design)
+ * =====================================================
+ * 来源：EA 008 / 业务组件 / 数据图表 Figma 设计系统
+ * Figma node-id: 2558-36021
+ * 维护人：xuyingpeng03
+ * 最后更新：2026-04-01
+ * =====================================================
+ *
+ * 使用方式：
+ *   1. HTML 报告中 <style> 块内直接复制本文件全部内容
+ *   2. 或 <link rel="stylesheet" href="theme-enterprise-design.css">
+ *   3. ECharts 调色板：使用文件末尾的 JS 常量 EA_PALETTE
+ *
+ * 修改建议：
+ *   - 只改本文件，不要动 style-presets.md 和其他主题
+ *   - 每次修改在文件头注释更新日期和变更说明
+ */
+
+
+/* =====================================================
+   SECTION 1 — 品牌色 & SeriesColor
+   来源：EA Figma SeriesColor 规范
+   ===================================================== */
+:root {
+  /* 主品牌色 (Clear Blue) */
+  --ea-accent:       #207EFA;
+  --ea-accent-light: #8AB5FF;
+  --ea-accent-dark:  #0C63FA;
+
+  /* 图表序列色（9种，按使用优先级排序）*/
+  --ea-c1: #207EFA;   /* SeriesColor01 · Clear Blue        ← 主色，首选 */
+  --ea-c2: #0AD4E1;   /* SeriesColor02 · Aztec Turquoise   */
+  --ea-c3: #12CF8B;   /* SeriesColor03 · Retro Lime        */
+  --ea-c4: #8558FF;   /* SeriesColor04 · Purple Honeycreeper */
+  --ea-c5: #5A49C3;   /* SeriesColor05 · Dragonlord Purple */
+  --ea-c6: #FCC036;   /* SeriesColor06 · Fall Gold         */
+  --ea-c7: #F8963D;   /* SeriesColor07 · Chat Orange       */
+  --ea-c8: #A2B8EF;   /* SeriesColor08 · Wondrous Wisteria */
+  --ea-c9: #4A588F;   /* SeriesColor09 · Canyon Iris       */
+}
+
+
+/* =====================================================
+   SECTION 2 — 语义色（Semantic Colors）
+   ===================================================== */
+:root {
+  --ea-success: #12CF8B;   /* Retro Lime   — 正向/增长/通过 */
+  --ea-warning: #FCC036;   /* Fall Gold    — 警告/注意      */
+  --ea-danger:  #F8963D;   /* Chat Orange  — 危险/下降/错误 */
+  --ea-info:    #0AD4E1;   /* Aztec Turquoise — 信息/中性   */
+}
+
+
+/* =====================================================
+   SECTION 3 — 背景 & 表面（Surface）
+   ===================================================== */
+:root {
+  --ea-bg:       #F5F7FA;   /* 页面背景（浅灰底）*/
+  --ea-surface:  #FFFFFF;   /* 卡片/模态/白色表面 */
+  --ea-surface2: #EEF3FA;   /* 次级表面（表格奇数行/section 背景）*/
+  --ea-border:   #D8E6F5;   /* 边框/分割线 */
+}
+
+
+/* =====================================================
+   SECTION 4 — 文字（Typography Colors）
+   ===================================================== */
+:root {
+  --ea-text:  #1A1D28;   /* 主文本（深近黑）*/
+  --ea-text2: #5C6066;   /* 次文本（深灰）  */
+  --ea-text3: #9BA3AF;   /* 占位/辅助文本   */
+}
+
+
+/* =====================================================
+   SECTION 5 — Header 渐变
+   ===================================================== */
+:root {
+  --ea-header-bg: linear-gradient(135deg, #0C63FA 0%, #207EFA 55%, #5A9DFF 100%);
+
+  /* Header 上的高亮文字色（用于 h1 span / meta strong）*/
+  --ea-header-highlight: #B4F3F6;
+
+  /* Header 上的次文本 */
+  --ea-header-text-sub: rgba(255, 255, 255, 0.85);
+}
+
+
+/* =====================================================
+   SECTION 6 — 交互状态色（Hover / Active / Focus）
+   ===================================================== */
+:root {
+  /* Tab hover 背景 */
+  --ea-tab-hover-bg:   rgba(32, 126, 250, 0.04);
+  --ea-tab-active-color: #207EFA;
+
+  /* AI Tab 特殊颜色（使用 Purple Honeycreeper）*/
+  --ea-ai-color:       #8558FF;
+  --ea-ai-tab-hover-bg: rgba(133, 88, 255, 0.04);
+  --ea-ai-badge-bg:    rgba(133, 88, 255, 0.12);
+  --ea-ai-header-bg:   linear-gradient(135deg, rgba(133,88,255,.07) 0%, rgba(32,126,250,.05) 100%);
+  --ea-ai-header-border: rgba(133, 88, 255, 0.18);
+
+  /* 卡片 hover 阴影 */
+  --ea-card-hover-shadow: 0 6px 20px rgba(32, 126, 250, 0.12);
+
+  /* KPI 卡片 hover */
+  --ea-kpi-hover-shadow: 0 6px 20px rgba(32, 126, 250, 0.12);
+}
+
+
+/* =====================================================
+   SECTION 7 — 圆角 & 间距 Token
+   ===================================================== */
+:root {
+  --ea-radius-sm: 8px;
+  --ea-radius-md: 12px;
+  --ea-radius-lg: 14px;
+
+  --ea-shadow-card: 0 1px 4px rgba(32, 126, 250, 0.06);
+  --ea-shadow-nav:  0 1px 4px rgba(32, 126, 250, 0.08);
+}
+
+
+/* =====================================================
+   SECTION 8 — KPI 卡片顶边颜色类
+   用法：<div class="kpi-card ea-cb"> → 顶边使用主蓝
+   ===================================================== */
+.kpi-card.ea-cb::before { background: var(--ea-accent);  }
+.kpi-card.ea-cg::before { background: var(--ea-success); }
+.kpi-card.ea-ca::before { background: var(--ea-warning); }
+.kpi-card.ea-cr::before { background: var(--ea-danger);  }
+.kpi-card.ea-cp::before { background: var(--ea-c4);      }  /* Purple */
+.kpi-card.ea-ct::before { background: var(--ea-info);    }  /* Turquoise */
+
+
+/* =====================================================
+   SECTION 9 — AI Bullet 顶边颜色类
+   ===================================================== */
+.ai-bullet.ea-t-green  { border-top: 3px solid var(--ea-success); }
+.ai-bullet.ea-t-blue   { border-top: 3px solid var(--ea-accent);  }
+.ai-bullet.ea-t-amber  { border-top: 3px solid var(--ea-warning); }
+.ai-bullet.ea-t-red    { border-top: 3px solid var(--ea-danger);  }
+.ai-bullet.ea-t-purple { border-top: 3px solid var(--ea-c4);      }
+
+
+/* =====================================================
+   SECTION 10 — 数字高亮文字类
+   用法：<span class="ea-hn">重要数字</span>
+   ===================================================== */
+.ea-hn { color: var(--ea-accent);  font-weight: 700; }  /* 主色高亮（中性/一般）*/
+.ea-hp { color: #0D9E6D;           font-weight: 700; }  /* 正向高亮（增长/好）  */
+.ea-hw { color: #c49500;           font-weight: 700; }  /* 警告高亮（注意/风险）*/
+
+
+/* =====================================================
+   SECTION 11 — Badge 颜色类
+   ===================================================== */
+.ea-badge-blue   { background: rgba(32,126,250,.10); color: var(--ea-accent);  }
+.ea-badge-green  { background: rgba(18,207,139,.10); color: #0D9E6D;           }
+.ea-badge-amber  { background: rgba(252,192,54,.15); color: #c49500;           }
+.ea-badge-red    { background: rgba(248,150,61,.12); color: #c4622a;           }
+
+
+/* =====================================================
+   SECTION 12 — Table 样式覆盖（企业设计专用）
+   ===================================================== */
+.ea-table th {
+  background: var(--ea-surface2);
+  color: var(--ea-text2);
+  border-bottom: 1px solid var(--ea-border);
+}
+.ea-table td {
+  border-bottom: 1px solid rgba(216, 230, 245, 0.7);
+  color: var(--ea-text);
+}
+.ea-table tr:hover td {
+  background: rgba(32, 126, 250, 0.03);
+}
+.ea-table .ea-hlr td {
+  background: rgba(32, 126, 250, 0.06);
+  font-weight: 700;
+}
+
+
+/* =====================================================
+   SECTION 13 — Section Desc / 引用块
+   ===================================================== */
+.ea-section-desc {
+  background: rgba(32, 126, 250, 0.05);
+  border-left: 3px solid var(--ea-accent);
+}
+
+
+/* =====================================================
+   SECTION 14 — Recommendation Bar（行动建议）
+   ===================================================== */
+.ea-rec-bar {
+  background: linear-gradient(135deg, rgba(18,207,139,.07) 0%, rgba(32,126,250,.05) 100%);
+  border: 1px solid rgba(18, 207, 139, 0.20);
+}
+.ea-rec-title { color: #0D9E6D; }
+.ea-rec-list li::before { color: #0D9E6D; }
+
+
+/* =====================================================
+   SECTION 15 — Data Warning 样式
+   ===================================================== */
+.ea-data-warning {
+  background: rgba(252, 192, 54, 0.08);
+  border: 1px solid rgba(252, 192, 54, 0.30);
+  color: #a07d00;
+}
+
+
+/* =====================================================
+   SECTION 17 — 图表标题 & ECharts 图例规范
+   来源：EA Figma 2558-42205 (图表交互规范节点)
+   ===================================================== */
+
+/*
+ * 图表标题 (.chart-title)
+ * Figma 规范：小标题组件 (componentId: 2558:523)
+ *   - fontSize:   16px
+ *   - lineHeight: 20px
+ *   - fontFamily: PingFang SC
+ *   - fontWeight: 500 (Medium)
+ *   - color:      #1F2329
+ */
+.chart-title {
+  font-size: 16px;
+  font-weight: 500;
+  color: #1F2329;
+  font-family: 'PingFang SC', 'Hiragino Sans GB', sans-serif;
+}
+
+/*
+ * ECharts 图例公共配置 (EA_LEGEND JS 常量)
+ * Figma 规范：图例组件 (componentId: 2558:1120 / 2558:26771)
+ *
+ * 图例文字：
+ *   - fontSize:   14px
+ *   - fontFamily: PingFang SC
+ *   - fontWeight: 400 (Regular)
+ *   - color:      #1F2329
+ *
+ * 翻页器数字 (pageTextStyle)：
+ *   - fontSize:   12px
+ *   - fontFamily: DIN Alternate (与 KPI 数值保持一致)
+ *   - fontWeight: 700 (Bold)
+ *   - color:      #5C6066
+ *
+ * 翻页箭头图标：
+ *   - pageIconColor:         #5C6066  (激活态)
+ *   - pageIconInactiveColor: #D8E6F5  (禁用态，使用 --ea-border)
+ *   - pageIconSize:          10px
+ *
+ * JS 参考代码 (在 HTML <script> 块中声明为常量)：
+ * const EA_LEGEND = {
+ *   textStyle: { color:'#1F2329', fontSize:14, fontFamily:'PingFang SC,sans-serif', fontWeight:'normal' },
+ *   pageTextStyle: { color:'#5C6066', fontSize:12, fontFamily:'DIN Alternate,sans-serif', fontWeight:'bold' },
+ *   pageIconColor: '#5C6066',
+ *   pageIconInactiveColor: '#D8E6F5',
+ *   pageIconSize: 10,
+ *   icon: 'roundRect',
+ *   itemWidth: 12,
+ *   itemHeight: 8,
+ * };
+ * // 使用方式：legend: { ...EA_LEGEND, bottom: 0 }
+ */
+
+
+/* =====================================================
+   SECTION 16 — 字体（Typography）
+   ===================================================== */
+
+/*
+ * KPI 数值字体：DIN Alternate Bold
+ * 文件路径：/System/Library/Fonts/Supplemental/DIN Alternate Bold.ttf
+ * 说明：macOS 系统自带，以 base64 @font-face 内嵌到 HTML 中
+ *
+ * 应用范围：.kpi-value（指标卡数值）
+ * 单位文字 .kpi-value .unit 回退到 PingFang SC（中文友好）
+ */
+
+/* @font-face 声明（需内嵌 base64，由生成脚本自动注入到 HTML <style> 块首）*/
+/*
+@font-face {
+  font-family: "DIN Alternate";
+  font-weight: 700;
+  font-style: normal;
+  src: url("data:font/truetype;base64,<BASE64>") format("truetype");
+}
+*/
+
+:root {
+  --ea-font-numeric: 'DIN Alternate', 'DIN Alternate Bold', sans-serif;
+  --ea-font-body:    'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+}
+
+/* KPI 数值 */
+.kpi-value {
+  font-family: var(--ea-font-numeric);
+  font-weight: 700;
+  letter-spacing: -0.5px;
+}
+
+/* 单位文字回退中文字体 */
+.kpi-value .unit {
+  font-family: var(--ea-font-body);
+  font-weight: 500;
+  letter-spacing: 0;
+}
+
+
+/* =====================================================
+   CHANGELOG
+   =====================================================
+   2026-04-01  v1.2  新增 Section 17：图表标题 & ECharts 图例规范
+               - .chart-title: 16px / 500 / #1F2329 (Figma 2558-42205)
+               - EA_LEGEND: 图例文字 14px/#1F2329，翻页器 DIN Alternate 12px
+               - pageIconColor:#5C6066, inactive:#D8E6F5
+   2026-04-01  v1.1  新增 Section 16：KPI 数值字体 DIN Alternate Bold
+               - 字体以 base64 @font-face 内嵌到 HTML
+               - .unit 单位文字保留 PingFang SC
+   2026-04-01  v1.0  初始版本，从 enterprise.html 提取
+               - 补全 15 个 Section Token
+               - 统一 ea- 前缀，避免与其他主题冲突
+*/
